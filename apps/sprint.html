@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sprint Manager</title>
+<meta name="description" content="A light sprint tool: a goal, a board from to do to done, a burndown chart, team load and past sprints. Move cards by tap or drag. Works with made-up data or your own.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../kit.css">
+<script src="../content.js"></script>
+</head>
+<body>
+<script src="../kit.js" data-app="sprint"></script>
+<script>
+{
+const { esc, bar, card, btn, item, empty, form, uid, today, until, addDays, nice, many, iso, parse } = Kit;
+const COL = [["todo", "To do", "#8a93a6"], ["doing", "Doing", "#1f8fe0"], ["review", "Check", "#9a3fd1"], ["done", "Done", "#1f9d55"]], IDS = COL.map(c => c[0]);
+const sum = L => L.reduce((t, s) => t + s.p, 0), inS = K => K.S.st.filter(s => s.col !== "backlog"), done = K => inS(K).filter(s => s.col === "done");
+/* working days from the start: weekends don't count */
+const days = K => { const L = []; let d = K.S.start; while (L.length < K.S.days) { const w = parse(d).getDay(); if (w && w < 6) L.push(d); d = addDays(d, 1); } return L; };
+const gone = K => days(K).filter(d => d <= today()).length;
+const F = K => [["t", "What should be possible?", "text", "A customer can...", 1], ["p", "Size in points", "select", [1, 2, 3, 5, 8, 13]], ["who", "Who?", "select", [["", "Nobody yet"], ...K.S.team.map(m => m.n)]], ["col", "Where is it?", "select", [["backlog", "Backlog"], ...COL.map(c => [c[0], c[1]])]]];
+const edit = (K, s, col) => form(s ? "Change this card" : "New card", F(K), s || { p: 3, col: col || "backlog" }, v => { v.p = +v.p; v.on = v.col === "done" ? (s && s.on) || today() : ""; s ? Object.assign(s, v) : K.S.st.push({ id: uid(), ...v }); K.save(s ? "Changed." : "Added."); }, s && { del: () => K.remove(K.S.st, s.id, "Card") });
+const put = (K, s, col) => { const o = [s.col, s.on]; if (o[0] === col) return; s.col = col; s.on = col === "done" ? today() : ""; K.save(col === "done" ? `Done. ${many(s.p, "point")} burned.` : "", () => { [s.col, s.on] = o; K.save(); }); };
+function burn(K) {
+  const D = days(K), T = sum(inS(K)), n = D.length, W = 640, H = 250, x = i => 40 + i * (W - 60) / n, y = v => 18 + (H - 54) * (1 - (T ? v / T : 0)), pts = [[0, T]];
+  D.forEach((d, i) => { if (d <= today()) { const nx = D[i + 1] || "9"; pts.push([i + 1, T - sum(done(K).filter(s => s.on < nx))]); } });
+  const last = pts[pts.length - 1], ideal = Math.round(T * (1 - last[0] / n)), ok = last[1] <= ideal;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Burndown: ${last[1]} of ${T} points left after ${last[0]} of ${n} days" style="width:100%;display:block" font-size="15" fill="var(--mute)">${[0, .5, 1].map(f => `<path d="M40 ${y(T * f)}H${W - 20}" stroke="var(--line)"/><text x="32" y="${y(T * f) + 5}" text-anchor="end">${Math.round(T * f)}</text>`).join("")}<path d="M${x(0)} ${y(T)}L${x(n)} ${y(0)}" stroke="var(--mute)" stroke-width="2.500" stroke-dasharray="3 7" stroke-linecap="round"/><path d="M${pts.map(p => x(p[0]) + " " + y(p[1])).join("L")}L${x(last[0])} ${y(0)}H${x(0)}Z" fill="#e0a100" opacity=".2"/><path d="M${pts.map(p => x(p[0]) + " " + y(p[1])).join("L")}" fill="none" stroke="#e0a100" stroke-width="5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(last[0])}" cy="${y(last[1])}" r="8" fill="${ok ? "#1f9d55" : "#d92b3a"}" stroke="var(--card)" stroke-width="3"/><text x="${x(0)}" y="${H - 8}">Start</text><text x="${x(n)}" y="${H - 8}" text-anchor="end">Day ${n}</text></svg><p>${!T ? "Add cards to the sprint and the line appears." : ok ? `<b>On track.</b> ${many(last[1], "point")} left, and the dotted line allows ${ideal}.` : `<b>${many(last[1] - ideal, "point")} behind.</b> ${last[1]} left where the dotted line shows ${ideal}. Finish what is open before you start more.`}</p>`;
+}
+Kit.app({
+  h: "Run together, finish together", p: "One goal, a short list, and a line that tells the truth.",
+  sum: K => { const T = sum(inS(K)); return T ? `${sum(done(K))} of ${T} points done` : "Ready for the first sprint"; },
+  coach(K) {
+    const o = [], L = inS(K), doing = L.filter(s => s.col === "doing"), rev = L.filter(s => s.col === "review")[0], next = L.filter(s => s.col === "todo")[0], left = K.S.days - gone(K);
+    if (!K.S.team.length) o.push(["👋", "Who is running with you?", "Add the people first, then the cards know where to go.", [["Add a person", "person"]]]);
+    if (!K.S.goal) o.push(["🎯", "Give the sprint one goal", "One sentence a customer would understand.", [["Write the goal", "goal"]]]);
+    if (rev) o.push(["👀", `"${rev.t}" is waiting for a check`, `${many(rev.p, "point")}, almost over the line. The last meter is the cheapest one.`, [["It's done", "done", rev.id], ["Open the board", "tab", "board"]]]);
+    if (doing.length > K.S.wip) o.push(["🚦", "Too many things open at once", `${doing.length} cards in Doing, and you agreed on ${K.S.wip}. Finish one together.`, [["Open the board", "tab", "board"]]]);
+    if (next && doing.length < K.S.wip) o.push(["🏃", `Next in line: ${next.t}`, `There is room for one more. ${many(left, "working day")} left in this sprint.`, [["Start it", "start", next.id]]]);
+    if (L.length && L.every(s => s.col === "done")) o.unshift(["🏁", "Everything is over the line", "Close the sprint, write down the score and take a breath.", [["Close the sprint", "close"]]]);
+    if (!L.length) o.push(["🗂️", "Fill the sprint", "Pull cards from the backlog until the team says stop.", [["Open the backlog", "tab", "back"], ["New card", "add"]]]);
+    return o;
+  },
+  gauges(K) { const L = inS(K), T = sum(L), d = sum(done(K)), g = gone(K), w = L.filter(s => s.col === "doing").length, cap = K.S.team.reduce((t, m) => t + m.cap, 0); return [[d, T, `${d} of ${T}`, "Points done", many(done(K).length, "card"), "green"], [g, K.S.days, `Day ${g}`, "Time used", `of ${K.S.days} working days`, "blue"], [w, K.S.wip + 1, w, "Open at once", `Limit is ${K.S.wip}`, w > K.S.wip ? "red" : "violet"], [T, cap, cap ? Math.round(T / cap * 100) + "%" : "-", "Team load", `${T} points, room for ${cap}`, T > cap ? "red" : "gold"]]; },
+  tabs: [
+    ["home", "Today", K => `<section class="card tint" style="--c:#e0a100"><div class="hd"><span class="em s">🎯</span><h2>${esc(K.S.goal || "No goal yet")}</h2>${btn("Change", "goal")}</div><p class="mute">${esc(K.S.name)}, ${nice(days(K)[0])} to ${nice(days(K)[K.S.days - 1])}</p></section>${card("📉", "Burndown", burn(K))}`],
+    ["board", "Board", K => `<div class="row">${btn("New card", "add", "todo", "main")}${btn("Close the sprint", "close")}</div><style>.bd{display:grid;gap:12px}@media(min-width:820px){.bd{grid-template-columns:repeat(4,minmax(0,1fr));align-items:start}}.bd .card{padding:14px}.bd .card.over{outline:3px dashed var(--c)}.k{background:color-mix(in srgb,var(--c) 11%,var(--card));border:1px solid color-mix(in srgb,var(--c) 34%,transparent);border-radius:16px;padding:12px;display:grid;gap:8px}.k .row{flex-wrap:nowrap}.k .btn{padding:6px 12px;font-size:14.5px;flex:1}</style><div class="bd">${COL.map(([c, n, col], i) => { const L = inS(K).filter(s => s.col === c); return `<section class="card tint" style="--c:${col}" data-col="${c}"><div class="hd"><h3>${n}</h3><span class="pill">${sum(L)} pt</span></div><div class="list">${L.map(s => `<div class="k" draggable="true" data-card="${s.id}"><b>${esc(s.t)}</b><span class="mute">${esc(s.who || "Nobody yet")} · ${many(s.p, "point")}</span><div class="row">${i ? `<button class="btn" data-a="left" data-id="${s.id}" aria-label="Back to ${COL[i - 1][1]}">◀</button>` : ""}<button class="btn" data-a="edit" data-id="${s.id}">Open</button>${i < 3 ? `<button class="btn" data-a="right" data-id="${s.id}" aria-label="On to ${COL[i + 1][1]}">▶</button>` : ""}</div></div>`).join("") || '<p class="mute">Empty. Drop a card here.</p>'}</div></section>`; }).join("")}</div>`],
+    ["back", "Backlog", K => { const L = K.S.st.filter(s => s.col === "backlog"); return `<div class="row">${btn("New card", "add", "backlog", "main")}</div>${card("🗂️", "Not in the sprint yet", L.length ? `<div class="list">${L.map(s => `<div class="it"><span class="em s">${s.p}</span><div><b>${esc(s.t)}</b><span>${many(s.p, "point")}</span></div>${btn("Open", "edit", s.id)}${btn("Into the sprint", "pull", s.id, "main")}</div>`).join("")}</div>` : empty("The backlog is empty.", [["A customer can...", "add", "backlog"], ["A bug that keeps coming back", "add", "backlog"]]))}`; }],
+    ["team", "Team", K => `<div class="two">${card("🧑‍🤝‍🧑", "Who carries what", K.S.team.map(m => { const p = sum(inS(K).filter(s => s.who === m.n)); return `<div class="row"><div style="flex:1">${bar(m.n, p, m.cap, `${p} of ${m.cap}`, p > m.cap ? "#d92b3a" : "")}</div>${btn("Change", "person", m.id)}</div>`; }).join("") + `<div class="row">${btn("Add a person", "person", null, "main")}</div>`)}${card("🏅", "Past sprints", K.S.past.map(p => bar(p.n, p.done, p.plan, `${p.done} of ${p.plan}`, "#1f9d55")).join("") + (K.S.past.length ? `<p>On average you finish <b>${Math.round(sum(K.S.past.map(p => ({ p: p.done }))) / K.S.past.length)} points</b>. Plan around that, not around hope.</p>` : empty("Close your first sprint and it lands here.")))}</div>`]
+  ],
+  on: {
+    tab: (id, b, K) => K.go(id), add: (id, b, K) => edit(K, null, id), edit: (id, b, K) => edit(K, K.S.st.find(s => s.id === id)), done: (id, b, K) => put(K, K.S.st.find(s => s.id === id), "done"), start: (id, b, K) => put(K, K.S.st.find(s => s.id === id), "doing"), pull: (id, b, K) => { put(K, K.S.st.find(s => s.id === id), "todo"); Kit.toast("In the sprint."); },
+    left(id, b, K) { const s = K.S.st.find(x => x.id === id); put(K, s, IDS[IDS.indexOf(s.col) - 1]); }, right(id, b, K) { const s = K.S.st.find(x => x.id === id); put(K, s, IDS[IDS.indexOf(s.col) + 1]); },
+    goal: (id, b, K) => form("This sprint", [["name", "Name", "text", "Sprint 1", 1], ["goal", "The goal, in one sentence", "area", "A customer can..."], ["start", "First day", "date", "", 1], ["days", "Working days", "number", "10", 1], ["wip", "How many cards may be open at once?", "number", "3", 1]], K.S, v => { Object.assign(K.S, v, { days: Math.min(30, Math.max(1, Math.round(v.days))), wip: Math.max(1, Math.round(v.wip)) }); K.save("Changed."); }),
+    person(id, b, K) { const m = K.S.team.find(x => x.id === id); form(m ? "Change " + m.n : "Add a person", [["n", "Name", "text", "Name", 1], ["cap", "Points they can carry this sprint", "number", "8", 1]], m || { cap: 8 }, v => { if (m) { K.S.st.forEach(s => { if (s.who === m.n) s.who = v.n; }); Object.assign(m, v); } else K.S.team.push({ id: uid(), ...v }); K.save("Saved."); }, m && { del: () => K.remove(K.S.team, m.id, m.n) }); },
+    close(id, b, K) { const L = inS(K); if (!L.length) return Kit.toast("There are no cards in this sprint yet."); const o = JSON.stringify(K.S); K.S.past.push({ n: K.S.name, plan: sum(L), done: sum(done(K)) }); K.S.st = K.S.st.filter(s => s.col !== "done"); K.S.st.forEach(s => { s.col = "backlog"; }); K.S.name = K.S.name.replace(/\d+$/, n => +n + 1); K.S.goal = ""; K.S.start = today(); K.go("team"); K.save("Sprint closed. Open cards went back to the backlog.", () => { Object.assign(K.S, JSON.parse(o)); K.save(); }); }
+  },
+  init(K) {
+    let id = null; const col = e => e.target.closest && e.target.closest("[data-col]"), off = () => document.querySelectorAll(".over").forEach(x => x.classList.remove("over"));
+    addEventListener("dragstart", e => { const c = e.target.closest && e.target.closest("[data-card]"); id = c && c.dataset.card; if (id) e.dataTransfer.setData("text/plain", id); });
+    addEventListener("dragover", e => { const c = col(e); if (id && c) { e.preventDefault(); off(); c.classList.add("over"); } });
+    addEventListener("drop", e => { const c = col(e); off(); if (id && c) { e.preventDefault(); put(K, K.S.st.find(s => s.id === id), c.dataset.col); } id = null; }); addEventListener("dragend", () => { off(); id = null; });
+  }
+});
+}
+</script>
+</body>
+</html>

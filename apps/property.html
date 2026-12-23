@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Property Risk</title>
+<meta name="description" content="A property risk tool for small landlords: each address gets a clear score from late rent, repairs, lease end and last contact, with a coach that says who to call. Cards, gauges, what-if sliders.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../kit.css">
+<script src="../content.js"></script>
+</head>
+<body>
+<script src="../kit.js" data-app="property"></script>
+<script>
+{
+const { esc, bar, card, btn, item, empty, form, sheet, uid, today, until, rel, nice, money, many } = Kit;
+/* the score, 0 to 100. Every part is visible to the user, so nobody has to trust a black box */
+const PARTS = [["late", "Days the rent is late now", 40, p => Math.min(40, p.late * 1.4), p => many(p.late, "day")], ["hist", "Late payments, last 12 months", 20, p => Math.min(20, p.hist * 5), p => p.hist], ["rep", "Open repairs", 15, p => Math.min(15, p.rep * 5), p => p.rep],
+  ["lease", "Lease ends soon", 15, p => { const n = until(p.lease); return n == null || n > 90 ? 0 : n > 60 ? 8 : 15; }, p => p.lease ? rel(p.lease) : "no date"], ["talk", "Time since you last spoke", 10, p => { const n = p.talk ? -until(p.talk) : 99; return n > 60 ? 10 : n > 30 ? 5 : 0; }, p => p.talk ? rel(p.talk) : "never"]];
+const score = p => Math.round(PARTS.reduce((t, x) => t + x[3](p), 0)), lvl = s => s >= 60 ? ["Act now", "#d92b3a", "🔴"] : s >= 30 ? ["Keep an eye", "#e0a100", "🟡"] : ["Calm", "#1f9d55", "🟢"];
+const sorted = K => K.S.list.slice().sort((a, b) => score(b) - score(a));
+const why = p => { const t = PARTS.map(x => [x[3](p), x]).sort((a, b) => b[0] - a[0])[0]; return t[0] ? { late: `Rent is ${many(p.late, "day")} late`, hist: `Paid late ${many(p.hist, "time")} this year`, rep: many(p.rep, "repair") + " still open", lease: "Lease ends " + rel(p.lease), talk: "Last spoke " + (p.talk ? rel(p.talk) : "never") }[t[1][0]] : "Nothing to worry about"; };
+const row = p => { const s = score(p), l = lvl(s); return item(l[2], p.a, `${p.ten} · ${why(p)}`, `<span class="pill" style="--c:${l[1]}">${s}</span>`, "open", p.id, l[1]); };
+const F = [["a", "Address", "text", "Canal Street 14", 1], ["c", "Town", "text", "Rivertown"], ["ten", "Who lives there?", "text", "Name", 1], ["rent", "Rent per month", "number", "0"], ["late", "Days late right now", "number", "0"], ["hist", "Late payments, last 12 months", "number", "0"], ["rep", "Open repairs", "number", "0"], ["lease", "Lease ends", "date"], ["talk", "Last spoke on", "date"]];
+const edit = (K, p) => form(p ? "Change this address" : "Add an address", F, p || {}, v => { p ? Object.assign(p, v) : K.S.list.push({ id: uid(), ...v }); K.save(p ? "Changed." : "Added."); }, p && { del: () => K.remove(K.S.list, p.id, p.a) });
+const talk = (K, p) => form("What did you talk about?", [["t", "In one or two sentences", "area", "Called about the heating...", 1], ["d", "When", "date", "", 1]], { d: today() }, v => { K.S.talks.unshift({ id: uid(), p: p.id, ...v }); if (!p.talk || v.d > p.talk) p.talk = v.d; K.save("Noted. The score is up to date."); });
+Kit.app({
+  h: "Bring the umbrella before it rains", p: "One clear score per address, and the reason behind it.",
+  sum: K => { const n = K.S.list.filter(p => score(p) >= 60).length; return n ? many(n, "address", "addresses") + " to call this week" : many(K.S.list.length, "address", "addresses") + ", all under control"; },
+  coach(K) {
+    const o = [], L = sorted(K), a = L[0], e = L.find(p => p.lease && until(p.lease) >= 0 && until(p.lease) <= 90), q = L.filter(p => p.talk && -until(p.talk) > 60)[0];
+    if (!a) return [["🏘️", "Start with one address", "Add the one you think about most. The score explains itself from there.", [["Add an address", "add"]]]];
+    o.push(score(a) >= 30 ? ["📞", `Call ${a.ten} first`, `${a.a} scores ${score(a)}. ${why(a)}. A short talk now is cheaper than a long letter later.`, [["I talked to them", "talk", a.id], ["Why this score?", "open", a.id]]] : ["🌤️", "Blue skies on every street", "No address needs you today. A quick hello keeps it that way.", [["Log a talk", "talk", a.id]]]);
+    if (e) o.push(["📅", `The lease at ${e.a} ends ${rel(e.lease)}`, "Ask what they want before they start looking around.", [["I asked", "talk", e.id], ["Open it", "open", e.id]]]);
+    if (q && q !== a) o.push(["👋", `You haven't spoken with ${q.ten} lately`, `The last time was ${rel(q.talk)}.`, [["We just talked", "talk", q.id]]]);
+    return o;
+  },
+  gauges(K) { const L = K.S.list, n = L.length, c = L.filter(p => score(p) < 30).length, r = L.reduce((t, p) => t + p.rent, 0), l = L.filter(p => p.late > 0).reduce((t, p) => t + p.rent, 0), rep = L.reduce((t, p) => t + p.rep, 0), avg = n ? Math.round(L.reduce((t, p) => t + score(p), 0) / n) : 0; return [[avg, 100, avg, "Average risk", "0 is calm, 100 is stormy", avg >= 60 ? "red" : avg >= 30 ? "gold" : "green"], [c, n, `${c} of ${n}`, "Calm addresses", "Score under 30", "green"], [r - l, r, money(r - l), "Rent in", `${money(l)} still open`, "blue"], [rep, 10, rep, "Open repairs", "Across all addresses", "orange"]]; },
+  tabs: [
+    ["home", "This week", K => `<div class="two">${card("☂️", "From stormy to calm", K.S.list.length ? `<div class="list">${sorted(K).map(row).join("")}</div>` : empty("No addresses yet.", [["Add an address", "add"]]))}${card("💬", "Last talks", K.S.talks.length ? `<div class="list">${K.S.talks.slice().sort((a, b) => a.d < b.d ? 1 : -1).slice(0, 5).map(t => { const p = K.S.list.find(x => x.id === t.p); return `<div><b>${esc(p ? p.a : "Removed address")}</b> <span class="mute">${rel(t.d)}</span><p>${esc(t.t)}</p></div>`; }).join("")}</div>` : empty("Write down one talk and the score starts to mean something."))}</div>`],
+    ["all", "Addresses", K => `<div class="row">${btn("Add an address", "add", null, "main")}</div><div class="grid">${sorted(K).map(p => { const s = score(p), l = lvl(s); return `<section class="card tint" style="--c:${l[1]}"><div class="hd"><span class="em s">${l[2]}</span><h3>${esc(p.a)}</h3><span class="pill">${l[0]}</span></div><div class="big">${s}</div><p>${esc(p.ten)}, ${esc(p.c)}. ${money(p.rent)} per month.</p><div class="row">${btn("Open", "open", p.id)}${btn("Change", "edit", p.id)}</div></section>`; }).join("")}</div>`],
+    ["what", "What if", K => { const p = K.ui.w = K.ui.w || { late: 10, hist: 1, rep: 1, rent: 1200, gap: 1.5 }, s = score({ ...p, lease: "", talk: today() }), l = lvl(s), lose = p.rent * p.gap; const sl = (k, t, max, st, txt) => `<label><span>${t}: <b>${txt}</b></span><input type="range" id="w-${k}" data-i="${k}" min="0" max="${max}" step="${st}" value="${p[k]}"></label>`; return `<div class="two">${card("🎚️", "Move a slider", sl("late", "Days late", 60, 1, p.late) + sl("hist", "Late payments this year", 6, 1, p.hist) + sl("rep", "Open repairs", 6, 1, p.rep) + sl("rent", "Rent per month", 4000, 50, money(p.rent)) + sl("gap", "Months empty between tenants", 6, .5, p.gap))}<section class="card tint" style="--c:${l[1]}"><div class="hd"><span class="em">${l[2]}</span><h2>${l[0]}, score ${s}</h2></div>${bar("Risk", s, 100, s + " of 100", l[1])}<p>If this tenant leaves, <b>${many(p.gap, "month")}</b> without rent costs you <b>${money(lose)}</b>.</p><p>That is what a good talk is worth today.</p></section></div>`; }]
+  ],
+  input: Object.fromEntries(["late", "hist", "rep", "rent", "gap"].map(k => [k, (v, el, K) => { K.ui.w[k] = +v; K.draw(); }])),
+  on: {
+    add: (id, b, K) => edit(K), edit: (id, b, K) => edit(K, K.S.list.find(p => p.id === id)), talk: (id, b, K) => talk(K, K.S.list.find(p => p.id === id)),
+    open(id, b, K) {
+      const p = K.S.list.find(x => x.id === id), s = score(p), l = lvl(s);
+      sheet(`<div class="hd"><span class="em" style="--c:${l[1]}">${l[2]}</span><h2>${esc(p.a)}</h2><button class="btn bare" data-s="close">Close</button></div><p><b>${l[0]}, score ${s}.</b> ${esc(p.ten)} pays ${money(p.rent)} per month.</p>${PARTS.map(x => bar(`${x[1]}: ${x[4](p)}`, x[3](p), x[2], `${Math.round(x[3](p))} of ${x[2]}`, l[1])).join("")}<div class="row"><button class="btn main" data-s="talk">Log a talk</button>${p.late ? '<button class="btn" data-s="paid">Rent came in</button>' : ""}${p.rep ? '<button class="btn" data-s="rep">One repair done</button>' : ""}<button class="btn" data-s="edit">Change</button></div>`, {
+        talk: () => talk(K, p), edit: () => edit(K, p), paid: (b, d) => { const o = p.late, h = p.hist; p.late = 0; p.hist++; d.close(); K.save("Rent is in. It counts as one late payment this year.", () => { p.late = o; p.hist = h; K.save(); }); }, rep: (b, d) => { p.rep--; d.close(); K.save("One repair less.", () => { p.rep++; K.save(); }); }
+      });
+    }
+  }
+});
+}
+</script>
+</body>
+</html>

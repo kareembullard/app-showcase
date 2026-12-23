@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Home Planner</title>
+<meta name="description" content="A shared household planner: chores with points and a weekly race, a meal plan and one shopping list, with a coach that picks the next small job. Works with made-up data or your own.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../kit.css">
+<script src="../content.js"></script>
+</head>
+<body>
+<script src="../kit.js" data-app="home"></script>
+<script>
+{
+const { esc, bar, card, btn, item, empty, form, uid, today, until, rel, iso, parse, addDays, many } = Kit;
+const DAY = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], WEEK = [1, 2, 3, 4, 5, 6, 0];
+const monday = () => { const d = new Date(); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return iso(d); };
+const P = (K, id) => K.S.people.find(p => p.id === id) || { n: "Someone", c: "#8a93a6" }, C = (K, id) => K.S.chores.find(c => c.id === id) || { n: "A chore", p: 0 };
+const pts = (K, w) => K.S.log.filter(l => l.w === w && l.d >= monday()).reduce((t, l) => t + (l.p != null ? l.p : C(K, l.c).p), 0);
+const last = (K, c) => K.S.log.filter(l => l.c === c.id).map(l => l.d).sort().pop(), wait = (K, c) => { const d = last(K, c); return d ? -until(d) - c.e : 0; }, never = (K, c) => !last(K, c);
+const streak = (K, w) => { let n = 0, d = today(); const has = x => K.S.log.some(l => l.w === w && l.d === x); if (!has(d)) d = addDays(d, -1); while (has(d)) { n++; d = addDays(d, -1); } return n; };
+const queue = K => K.S.chores.slice().sort((a, b) => wait(K, b) / b.e - wait(K, a) / a.e);
+const when = (K, c) => { const w = wait(K, c); return never(K, c) ? "Not done yet" : w > 0 ? many(w, "day") + " over" : w === 0 ? "Today is the day" : "Fine for " + many(-w, "more day", "more days"); };
+const log = (K, c, w) => { const l = { id: uid(), c: c.id, w, d: today(), p: c.p, n: c.n }; K.S.log.unshift(l); K.save(`${P(K, w).n}: ${c.n}, ${many(c.p, "point")}.`, () => { K.S.log = K.S.log.filter(x => x !== l); K.save(); }); };
+const who = (K, c) => K.S.people.length === 1 ? log(K, c, K.S.people[0].id) : Kit.sheet(`<div class="hd"><span class="em">🧹</span><h2>Who did it?</h2><button class="btn bare" data-s="close">Close</button></div><p>${esc(c.n)}, ${many(c.p, "point")}</p><div class="list">${K.S.people.map(p => `<button class="it" data-s="w" data-w="${esc(p.id)}" style="--c:${esc(p.c)}"><span class="em s">${esc(p.n[0])}</span><div><b>${esc(p.n)}</b><span>${many(pts(K, p.id), "point")} this week</span></div></button>`).join("")}</div>`, { w: (b, d) => { d.close(); log(K, c, b.dataset.w); } });
+const editC = (K, c) => form(c ? "Change this chore" : "Add a chore", [["n", "Which job?", "text", "Clean the windows", 1], ["r", "Where?", "text", "Kitchen"], ["p", "Points", "select", [1, 2, 3, 4, 5]], ["e", "Every how many days?", "number", "7", 1]], c || { p: 2, e: 7 }, v => { v.p = +v.p; v.e = Math.max(1, Math.round(v.e)); c ? Object.assign(c, v) : K.S.chores.push({ id: uid(), ...v }); K.save("Saved."); }, c && { del: () => K.remove(K.S.chores, c.id, c.n) });
+Kit.app({
+  h: "Our home, our rhythm", p: "Small jobs, done together, make the house feel light.",
+  sum: K => { const n = K.S.chores.filter(c => wait(K, c) > 0).length; return n ? many(n, "job") + " waiting" : "The house is happy"; },
+  coach(K) {
+    const Q = queue(K), o = Q.slice(0, 3).filter(c => wait(K, c) >= 0).map(c => ["🧹", c.n, never(K, c) ? `Nobody has logged it yet. ${many(c.p, "point")} for whoever goes first.` : `${rel(last(K, c)).replace(/^./, x => x.toUpperCase())} was the last time. It's worth ${many(c.p, "point")}.`, [["I did it", "did", c.id]]]), left = K.S.shop.filter(s => !s.ok).length;
+    if (!K.S.chores.length) o.push(["🏡", "Three jobs are enough to start", "Pick the ones you always forget. The list can grow later.", [["Add a chore", "addc"]]]);
+    if (!K.S.meals[new Date().getDay()]) o.push(["🍲", "What's for dinner tonight?", "Write it down once and nobody has to ask again.", [["Plan it", "meal", new Date().getDay()]]]);
+    if (left) o.push(["🛒", many(left, "thing") + " on the shopping list", "Whoever passes the shop first, wins.", [["Open the list", "tab", "shop"]]]);
+    return o.length ? o : [["☀️", "Everything is done", "Enjoy the quiet. You earned it together.", [["See the chores", "tab", "chores"]]]];
+  },
+  tabs: [
+    ["home", "Home", K => `<div class="two"><section class="night" style="padding:18px 20px;display:grid;gap:14px"><div class="hd"><h2>Weekly race</h2><span>First to ${K.S.goal}</span></div>${K.S.people.map(p => { const n = pts(K, p.id), s = streak(K, p.id); return `<div class="br" style="--c:${esc(p.c)};--track:rgba(255,255,255,.2)"><div><span>${esc(p.n)}${s > 1 ? `, ${s} days in a row` : ""}</span><b>${n}</b></div><div class="bar" style="height:22px"><i style="width:${Math.min(100, n / K.S.goal * 100)}%;background:var(--c)"></i></div></div>`; }).join("")}<p>${K.S.reward ? "🎁 " + esc(K.S.reward) : "Pick a small reward and the race gets fun."}</p><div class="row">${btn("Change", "race")}</div></section>${card("📝", "Just done", K.S.log.length ? `<div class="list">${K.S.log.slice(0, 5).map(l => `<div class="it" style="--c:${esc(P(K, l.w).c)}"><span class="em s">${esc(P(K, l.w).n[0])}</span><div><b>${esc(l.n || C(K, l.c).n)}</b><span>${esc(P(K, l.w).n)}, ${rel(l.d)}</span></div></div>`).join("")}</div>` : empty("Tap I did it after a job and it shows up here."))}</div>`],
+    ["chores", "Chores", K => `<div class="row">${btn("Add a chore", "addc", null, "main")}</div>${K.S.chores.length ? `<div class="grid">${queue(K).map(c => { const w = wait(K, c), col = w > 0 ? "#d92b3a" : w === 0 ? "#e0a100" : "#1f9d55"; return `<section class="card tint" style="--c:${col}"><div class="hd"><h3>${esc(c.n)}</h3><span class="pill">${many(c.p, "point")}</span></div><p>${esc(c.r)}${c.r ? ". " : ""}${when(K, c)}.</p><div class="row">${btn("I did it", "did", c.id, "main")}${btn("Change", "editc", c.id)}</div></section>`; }).join("")}</div>` : card("🧹", "No chores yet", empty("Tap an example or add your own.", [["Vacuum", "quick", "Vacuum|3|7"], ["Dishes", "quick", "Dishes|1|1"], ["Clean the bathroom", "quick", "Clean the bathroom|4|7"]]))}`],
+    ["food", "Meals", K => card("🍲", "This week", `<div class="list">${WEEK.map(d => item(d === new Date().getDay() ? "⭐" : "🍽️", DAY[d], K.S.meals[d] || "Tap to plan", "", "meal", d)).join("")}</div>`)],
+    ["shop", "Shopping", K => { const L = K.S.shop.slice().sort((a, b) => a.ok - b.ok); return card("🛒", "One list for everyone", `<form class="row" id="sf"><input id="ns" aria-label="Add to the list" placeholder="Bananas" style="flex:1;width:auto"><button class="btn main">Add</button></form>${L.length ? `<div class="list">${L.map(s => `<button class="it" data-a="tick" data-id="${s.id}" aria-pressed="${s.ok}"${s.ok ? ' style="opacity:.62"' : ""}><span class="em s">${s.ok ? "✅" : "⚪"}</span><div><b${s.ok ? ' style="text-decoration:line-through"' : ""}>${esc(s.t)}</b></div></button>`).join("")}</div>${L.some(s => s.ok) ? `<div class="row">${btn("Clear what's in the bag", "clear")}</div>` : ""}` : empty("The list is empty. Lucky you.")}`); }],
+    ["people", "People", K => card("🧑‍🤝‍🧑", "Who lives here", `<div class="list">${K.S.people.map(p => item(esc(p.n[0]), p.n, `${many(pts(K, p.id), "point")} this week`, "", "person", p.id, esc(p.c))).join("")}</div><div class="row">${btn("Add someone", "person", null, "main")}</div>`)]
+  ],
+  after(K) { const f = Kit.$("#sf"); if (f) f.onsubmit = e => { e.preventDefault(); const v = Kit.$("#ns").value.trim(); if (!v) return; K.S.shop.push({ id: uid(), t: v, ok: false }); K.save(); const n = Kit.$("#ns"); n.value = ""; n.focus(); }; },
+  on: {
+    tab: (id, b, K) => K.go(id), did: (id, b, K) => who(K, C(K, id)), addc: (id, b, K) => editC(K), editc: (id, b, K) => editC(K, C(K, id)), quick(id, b, K) { const [n, p, e] = id.split("|"); K.S.chores.push({ id: uid(), n, r: "", p: +p, e: +e }); K.save("Added."); },
+    meal: (id, b, K) => form(DAY[id], [["m", "What's for dinner?", "text", "Curry with rice"]], { m: K.S.meals[id] }, v => { K.S.meals[id] = v.m; K.save(); }),
+    tick(id, b, K) { const s = K.S.shop.find(x => x.id === id); s.ok = !s.ok; K.save(); }, clear(id, b, K) { const o = K.S.shop; K.S.shop = o.filter(s => !s.ok); K.save("Cleared.", () => { K.S.shop = o; K.save(); }); },
+    race: (id, b, K) => form("The race", [["goal", "Points to win", "number", "20", 1], ["reward", "What does the winner get?", "text", "Breakfast in bed"]], K.S, v => { K.S.goal = Math.max(1, v.goal); K.S.reward = v.reward; K.save("Changed."); }),
+    person(id, b, K) { const p = K.S.people.find(x => x.id === id), cs = [["#1f6fd6", "Blue"], ["#f0a020", "Amber"], ["#1f9d55", "Green"], ["#9a3fd1", "Violet"], ["#d92b3a", "Red"]]; form(p ? "Change " + p.n : "Add someone", [["n", "Name", "text", "Name", 1], ["c", "Color", "select", cs]], p || { c: cs[K.S.people.length % 5][0] }, v => { p ? Object.assign(p, v) : K.S.people.push({ id: uid(), ...v }); K.save("Saved."); }, p && K.S.people.length > 1 && { del: () => K.remove(K.S.people, p.id, p.n) }); }
+  }
+});
+}
+</script>
+</body>
+</html>

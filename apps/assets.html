@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Asset Manager</title>
+<meta name="description" content="A small asset register: list what you own, see who has it, get reminders for returns and service, and follow the value. Cards, gauges and a coach line. Works with made-up data or your own.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../kit.css">
+<script src="../content.js"></script>
+</head>
+<body>
+<script src="../kit.js" data-app="assets"></script>
+<script>
+{
+const { esc, bar, card, btn, item, empty, form, sheet, uid, today, until, rel, nice, money, many, addDays } = Kit;
+const ST = { in: ["In its place", "#1f9d55", "✅"], out: ["Lent out", "#1f8fe0", "🤝"], fix: ["In repair", "#f0741a", "🔧"] };
+const worth = a => { const y = (-until(a.buy) || 0) / 365; return a.life ? Math.max(0, a.cost * (1 - y / a.life)) : a.cost; };
+const lateBack = a => a.st !== "in" && a.due && until(a.due) < 0, svcDue = a => a.svc && until(a.svc) <= 14;
+const say = (K, t) => K.S.log.unshift({ d: today(), t });
+const by = (L, f) => { const m = {}; L.forEach(x => (m[f(x)] = m[f(x)] || []).push(x)); return Object.entries(m).sort((a, b) => b[1].length - a[1].length); };
+const line = a => a.st === "in" ? `${a.cat} · ${a.loc}` : `${a.who}${a.due ? ", back " + rel(a.due) : ""}`;
+const row = a => item(ST[a.st][2], a.n, line(a), `<span class="pill" style="--c:${lateBack(a) ? "#d92b3a" : ST[a.st][1]}">${lateBack(a) ? "Overdue" : ST[a.st][0]}</span>`, "open", a.id, lateBack(a) ? "#d92b3a" : ST[a.st][1]);
+const FIELDS = S => [["n", "What is it?", "text", "Laptop 14 inch, no. 09", 1], ["cat", "Kind", "text", "Computers", 1], ["loc", "Where does it live?", "text", "Shelf A"], ["buy", "Bought on", "date"], ["cost", "Price", "number", "0"], ["life", "Lasts how many years?", "number", "5"], ["svc", "Next service", "date"]];
+const edit = (K, a) => form(a ? "Change this item" : "Add an item", FIELDS(), a || { buy: today(), life: 5 }, v => { if (a) Object.assign(a, v); else { K.S.items.unshift({ id: uid(), st: "in", who: "", due: "", ...v }); say(K, v.n + " was added"); } K.save(a ? "Changed." : "Added."); }, a && { del: () => K.remove(K.S.items, a.id, a.n) });
+const back = (K, a) => { const old = { st: a.st, who: a.who, due: a.due }; Object.assign(a, { st: "in", who: "", due: "" }); say(K, a.n + " came back"); K.save(a.n + " is back in its place.", () => { Object.assign(a, old); K.S.log.shift(); K.save(); }); };
+Kit.app({
+  h: "Everything has a place", p: "See what is where, who has it, and what needs a little care.",
+  sum: K => { const n = K.S.items.filter(a => a.st !== "in").length, l = K.S.items.filter(lateBack).length; return l ? many(l, "thing") + " overdue" : n + " out, " + (K.S.items.length - n) + " in place"; },
+  coach(K) {
+    const o = [], L = K.S.items, l = L.filter(lateBack).sort((a, b) => a.due < b.due ? -1 : 1)[0], s = L.filter(svcDue).sort((a, b) => a.svc < b.svc ? -1 : 1)[0], big = L.filter(a => a.st === "in" && a.life && worth(a) < a.cost * .4)[0];
+    if (l) o.push(["⏰", `${l.who} still has the ${l.n}`, `It was due ${rel(l.due)}. One friendly message usually does it.`, [["It's back", "back", l.id], ["Give more time", "more", l.id]]]);
+    if (s) o.push(["🔧", `${s.n} needs a check`, until(s.svc) < 0 ? `Service was planned ${rel(s.svc)}. Better now than during a job.` : `Service is planned ${rel(s.svc)}.`, [["Service done", "svc", s.id], ["Open it", "open", s.id]]]);
+    if (big) o.push(["🪙", `The ${big.n} is getting old`, `It has ${money(worth(big))} of its ${money(big.cost)} left. A good moment to plan the next one.`, [["See the values", "tab", "value"]]]);
+    o.push(L.length ? ["📦", "Got something new?", "Add it while the box is still on the table. It takes half a minute.", [["Add an item", "add"]]] : ["📦", "Start with five things", "Pick the five things people ask about most. That already saves the searching.", [["Add the first one", "add"]]]);
+    return o;
+  },
+  gauges(K) { const L = K.S.items, n = L.length, o = L.filter(a => a.st !== "in").length, l = L.filter(lateBack).length, s = L.filter(a => a.svc), ok = s.filter(a => until(a.svc) >= 0).length, v = L.reduce((t, a) => t + worth(a), 0), c = L.reduce((t, a) => t + a.cost, 0); return [[n - o, n, `${n - o} of ${n}`, "In place", many(o, "item") + " away", "green"], [l, Math.max(o, 1), l, "Overdue", l ? "Waiting to come back" : "Nobody is late", "red"], [ok, s.length, `${ok} of ${s.length}`, "Service on time", "Items with a service date", "blue"], [v, c, money(v), "Value now", "Paid " + money(c), "gold"]]; },
+  tabs: [
+    ["home", "Today", K => `<div class="two">${card("🤝", "Away right now", (L => L.length ? `<div class="list">${L.map(row).join("")}</div>` : empty("Everything is in its place."))(K.S.items.filter(a => a.st !== "in").sort((a, b) => (a.due || "9") < (b.due || "9") ? -1 : 1)))}${card("📝", "What happened", K.S.log.length ? `<div class="list">${K.S.log.slice(0, 7).map(x => `<div class="br"><div><span>${esc(x.t)}</span><span class="mute">${rel(x.d)}</span></div></div>`).join("")}</div>` : empty("Lend something out and it shows up here."))}</div>`],
+    ["all", "All items", K => { const q = (K.ui.q || "").toLowerCase(), f = K.ui.f || "", L = K.S.items.filter(a => (!f || a.st === f || a.cat === f) && (a.n + a.cat + a.loc + a.who).toLowerCase().includes(q)); return `<div class="row"><input id="q" data-i="q" type="search" aria-label="Search" placeholder="Search a name, place or person" value="${esc(K.ui.q || "")}" style="flex:1 1 220px;width:auto">${btn("Add an item", "add", null, "main")}</div><div class="tabs">${[["", "Everything"], ...Object.entries(ST).map(([k, v]) => [k, v[0]]), ...by(K.S.items, a => a.cat).map(x => [x[0], x[0]])].map(([k, n]) => `<button data-a="f" data-id="${esc(k)}"${k === f ? ' aria-current="page"' : ""}>${esc(n)}</button>`).join("")}</div>${L.length ? `<div class="grid">${L.map(row).join("")}</div>` : card("🔎", "Nothing here", empty(K.S.items.length ? "No item matches. Try fewer letters." : "Your list is still empty.", [["Add a laptop", "add"], ["Add a tool", "add"]]))}`; }],
+    ["value", "Value", K => `<div class="two">${card("🪙", "Value by kind", by(K.S.items, a => a.cat).map(([c, L]) => { const v = L.reduce((t, a) => t + worth(a), 0), m = L.reduce((t, a) => t + a.cost, 0); return bar(c, v, m, `${money(v)} of ${money(m)}`); }).join("") || empty("Add items with a price to see this."))}${card("⌛", "Closest to the end", K.S.items.filter(a => a.life && a.cost).sort((a, b) => worth(a) / a.cost - worth(b) / b.cost).slice(0, 5).map(a => bar(a.n, worth(a), a.cost, Math.round(worth(a) / a.cost * 100) + "% left", "#f0741a")).join("") || empty("Nothing to show yet."))}</div><p class="mute">Value goes down in a straight line over the years you expect to use the item.</p>`]
+  ],
+  input: { q(v, el, K) { K.ui.q = v; K.draw(); } },
+  on: {
+    tab: (id, b, K) => K.go(id), f(id, b, K) { K.ui.f = id; K.draw(); }, add: (id, b, K) => edit(K), back: (id, b, K) => back(K, K.S.items.find(a => a.id === id)),
+    more(id, b, K) { const a = K.S.items.find(x => x.id === id); a.due = addDays(today(), 7); say(K, `${a.who} keeps the ${a.n} one more week`); K.save("One more week."); },
+    svc(id, b, K) { const a = K.S.items.find(x => x.id === id), old = a.svc; a.svc = addDays(today(), 180); say(K, a.n + " had its service"); K.save("Next check in half a year.", () => { a.svc = old; K.S.log.shift(); K.save(); }); },
+    open(id, b, K) {
+      const a = K.S.items.find(x => x.id === id); if (!a) return;
+      sheet(`<div class="hd"><span class="em">${ST[a.st][2]}</span><h2>${esc(a.n)}</h2><button class="btn bare" data-s="close">Close</button></div><p>${esc(line(a))}. Bought ${nice(a.buy) || "on an unknown day"} for ${money(a.cost)}, worth about ${money(worth(a))} today.${a.svc ? " Next service " + rel(a.svc) + "." : ""}</p><div class="row">${a.st === "in" ? '<button class="btn main" data-s="lend">Lend it out</button><button class="btn" data-s="fix">Send to repair</button>' : '<button class="btn main" data-s="back">It\'s back</button>'}<button class="btn" data-s="edit">Change</button></div>`, {
+        back: (b, d) => { d.close(); back(K, a); }, edit: () => edit(K, a),
+        lend: () => form("Lend out: " + a.n, [["who", "Who takes it?", "text", "A name", 1], ["due", "Back on", "date", "", 1]], { due: addDays(today(), 7) }, v => { Object.assign(a, v, { st: "out" }); say(K, `${v.who} took the ${a.n}`); K.save("Lent to " + v.who + "."); }),
+        fix: () => form("Repair: " + a.n, [["who", "Where does it go?", "text", "Repair shop", 1], ["due", "Expected back", "date"]], { due: addDays(today(), 14) }, v => { Object.assign(a, v, { st: "fix" }); say(K, a.n + " went to " + v.who); K.save("Noted."); })
+      });
+    }
+  }
+});
+}
+</script>
+</body>
+</html>

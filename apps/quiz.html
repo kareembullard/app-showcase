@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quiz Arcade</title>
+<meta name="description" content="A quiz game with ten questions, a clock and an explanation after every answer, on Power BI and business analysis basics. Players can add their own questions and see their scores.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../kit.css">
+<script src="../content.js"></script>
+</head>
+<body>
+<script src="../kit.js" data-app="quiz"></script>
+<script>
+{
+const { esc, bar, card, btn, item, empty, form, uid, today, rel, many } = Kit;
+/* [question, right answer, wrong, wrong, wrong, why] */
+const BANK = {
+  bi: { n: "Power BI basics", e: "📊", s: "Models, Power Query and DAX", q: [
+    ["You have sales for 2025 and 2026 in two tables with the same columns. How do you put them under each other?", "Append queries", "Merge queries", "Group by", "Pivot column", "Append adds rows. Merge adds columns, like a join."],
+    ["You want the customer's city next to each order. Both tables have a customer number. What do you use?", "Merge queries", "Append queries", "Transpose", "Fill down", "Merge matches rows on a shared key and brings the columns over."],
+    ["Which shape does a healthy model usually have?", "A star: facts in the middle, dimensions around it", "One very wide table", "A chain of tables", "Every table linked to every other", "A star keeps filters simple and measures fast."],
+    ["Which DAX function changes the filters around a calculation?", "CALCULATE", "SUM", "RELATED", "FORMAT", "CALCULATE runs an expression in a filter context that you change."],
+    ["When is a calculated column worked out?", "During refresh, row by row", "Every time you click a slicer", "Only when you export", "When the report is printed", "Columns are stored in the model. Measures are worked out when you look at them."],
+    ["A total must react to every slicer. What do you make?", "A measure", "A calculated column", "A text box", "A new page", "Measures follow the filters on the page."],
+    ["What does TOTALYTD give you?", "The running total since the start of the year", "The total of the last 12 months", "The total for today", "The average per year", "YTD is short for year to date."],
+    ["Managers may only see their own region. What do you set up?", "Row-level security", "A hidden page", "A bookmark", "A second report for each region", "Row-level security filters the data itself, so hiding pages isn't needed."],
+    ["What is a data gateway for?", "Refreshing from sources inside your own network", "Making charts load in color", "Sharing on a phone", "Writing DAX faster", "The gateway is the bridge between the cloud service and local data."],
+    ["Which chart shows a trend over months best?", "A line chart", "A pie chart", "A gauge", "A card", "The eye follows a line through time without effort."]] },
+  ba: { n: "Business analysis basics", e: "🧭", s: "Questions, scope and process", q: [
+    ["A client asks for \"a dashboard\". What do you ask first?", "Which decision should it help you make?", "Which colors do you like?", "How many pages do you want?", "Which chart is your favorite?", "The decision tells you what to measure. The rest follows."],
+    ["What makes a user story complete?", "Who, what and why", "Who, where and when", "Price, date and owner", "Color, size and shape", "As a (who) I want (what), so that (why)."],
+    ["What is an acceptance criterion?", "A check that shows the work is really done", "A list of nice ideas", "The project budget", "A signature from the boss", "If you can't test it, nobody can agree that it's finished."],
+    ["In MoSCoW, what does the W stand for?", "Won't have this time", "Would be perfect", "Weekly", "Work in progress", "Saying what you won't do protects what you will do."],
+    ["You draw how work happens today. What is that called?", "The as-is process", "The to-be process", "The roadmap", "The business case", "First as-is, then to-be. The gap between them is the project."],
+    ["Two departments use the word customer in different ways. What helps?", "One shared definition, written down", "Letting each keep its own", "A bigger meeting", "A new system", "Many data problems are really word problems."],
+    ["What is scope creep?", "Work that grows without anyone deciding it", "A slow computer", "A late invoice", "A long test phase", "Every small yes adds up. Decide, then add."],
+    ["In a RACI, how many people are accountable for one task?", "One", "Two", "The whole team", "Nobody", "Many can do the work. One person answers for it."],
+    ["Why ask \"why\" several times in a row?", "To get from the symptom to the cause", "To fill the hour", "To test someone's patience", "To write a longer report", "The first answer is often only what hurts, not why it hurts."],
+    ["The best moment to show a rough version?", "Early, while changing it is still cheap", "At the final delivery", "After the training", "Only when someone complains", "Feedback on a sketch costs minutes. After launch it costs weeks."]] }
+};
+const SEC = 25, mix = L => L.map(x => [Math.random(), x]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+const quizzes = K => ({ ...BANK, ...(K.S.own.length >= 3 ? { own: { n: "My own questions", e: "✍️", s: many(K.S.own.length, "question"), q: K.S.own.map(o => [o.q, o.r, o.a, o.b, o.c, o.why].map(x => x || "")) } } : {}) });
+const best = (K, id) => Math.max(0, ...K.S.scores.filter(s => s.q === id).map(s => s.pct));
+let G = null, clock = 0;
+const play = (K, id) => { G = { id, i: 0, ok: 0, L: mix(quizzes(K)[id].q).slice(0, 10).map(q => ({ q: q[0], r: q[1], w: q[5], o: mix(q.slice(1, 5).filter(Boolean)) })), pick: null, miss: [] }; go(K); };
+const go = K => { G.pick = null; G.t = SEC; clearInterval(clock); clock = setInterval(() => { if (!G || G.pick !== null) return clearInterval(clock); G.t--; const b = Kit.$("#tm"); if (b) { b.firstChild.style.width = G.t / SEC * 100 + "%"; } if (G.t <= 0) answer(K, ""); }, 1000); K.ui.tab = "play"; K.draw(); scrollTo(0, 0); };
+const answer = (K, v) => { if (!G || G.pick !== null) return; clearInterval(clock); const c = G.L[G.i]; G.pick = v; if (v === c.r) G.ok++; else G.miss.push(c); K.draw(); const n = Kit.$("#nx"); if (n) n.focus({ preventScroll: true }); };
+const game = K => {
+  const c = G.L[G.i], Q = quizzes(K)[G.id];
+  if (!c) { const p = Math.round(G.ok / G.L.length * 100); return `<section class="card tint" style="justify-items:center;text-align:center"><span class="em">${p >= 80 ? "🏆" : p >= 50 ? "👍" : "🌱"}</span><div class="big">${G.ok} of ${G.L.length}</div><h2>${p >= 80 ? "You could teach this" : p >= 50 ? "Solid. A few to look at again" : "Good start. The answers below help"}</h2><div class="row">${btn("Play again", "play", G.id, "main")}${btn("Back to the arcade", "quit")}</div></section>${G.miss.length ? card("🔁", "Look at these again", `<div class="list">${G.miss.map(m => `<div class="it" style="align-items:start"><div><b>${esc(m.q)}</b><p>${esc(m.r)}. ${esc(m.w)}</p></div></div>`).join("")}</div>`) : ""}`; }
+  return `<section class="card"><div class="hd"><span class="em s">${Q.e}</span><h3>Question ${G.i + 1} of ${G.L.length}</h3><span class="pill">${G.ok} right</span>${btn("Stop", "quit", null, "bare")}</div><div class="bar" id="tm" style="--c:#f0741a"><i style="width:${G.t / SEC * 100}%;transition:width 1s linear"></i></div><h2>${esc(c.q)}</h2><div class="list">${c.o.map((o, i) => { const s = G.pick === null ? "" : o === c.r ? "#1f9d55" : o === G.pick ? "#d92b3a" : ""; return `<button class="it" data-a="pick" data-id="${i}"${s ? ` style="--c:${s};border-width:3px"` : ""}${G.pick !== null ? " disabled" : ""}><span class="em s">${G.pick === null ? "ABCD"[i] : s === "#1f9d55" ? "✓" : s ? "✕" : "·"}</span><div><b>${esc(o)}</b></div></button>`; }).join("")}</div>${G.pick !== null ? `<div class="card tint" style="--c:${G.pick === c.r ? "#1f9d55" : "#d92b3a"}" role="status"><h3>${G.pick === c.r ? "Yes!" : G.pick ? "Not this one" : "Time is up"}</h3><p>${esc(c.w || "The answer is: " + c.r)}</p></div><button class="btn main" id="nx" data-a="next">${G.i + 1 < G.L.length ? "Next question" : "See my score"}</button>` : ""}</section>`;
+};
+Kit.app({
+  h: "Insert coin, learn something", p: "Ten questions, a clock, and a reason with every answer.",
+  quiet: () => !!G,
+  sum: K => K.S.scores.length ? "Best score " + Math.max(...K.S.scores.map(s => s.pct)) + "%" : "Ready for round one",
+  coach(K) { if (G) return []; const Q = quizzes(K), ids = Object.keys(Q), low = ids.slice().sort((a, b) => best(K, a) - best(K, b))[0]; return [["🕹️", best(K, low) ? `Beat your ${best(K, low)}% on ${Q[low].n}` : `Try ${Q[low].n}`, "Four minutes, tops. Wrong answers teach the most, so just press start.", [["Start", "play", low]]], ["✍️", "Make it about your own team", "Three questions about how you work, and the arcade has a new game.", [["Write a question", "own"]]]]; },
+  tabs: [
+    ["play", "Play", K => G ? game(K) : `<div class="two">${Object.entries(quizzes(K)).map(([id, q]) => `<section class="card tint"><div class="hd"><span class="em">${q.e}</span><h2>${esc(q.n)}</h2></div><p>${esc(q.s)}</p>${bar("Best score", best(K, id), 100, best(K, id) + "%")}<div class="row">${btn("Start", "play", id, "main")}</div></section>`).join("")}</div>`],
+    ["score", "Scores", K => card("🏅", "Your rounds", K.S.scores.length ? K.S.scores.slice(0, 12).map(s => bar(`${(quizzes(K)[s.q] || { n: "My own questions" }).n}, ${rel(s.d)}`, s.pct, 100, s.pct + "%", s.pct >= 80 ? "#1f9d55" : "")).join("") : empty("No rounds yet. The first one is the hardest."))],
+    ["own", "My questions", K => `<div class="row">${btn("Write a question", "own", null, "main")}</div>${card("✍️", many(K.S.own.length, "question") + " of my own", K.S.own.length ? `<div class="list">${K.S.own.map(o => item("❓", o.q, "Answer: " + o.r, "", "own", o.id)).join("")}</div>` + (K.S.own.length < 3 ? `<p class="mute">${many(3 - K.S.own.length, "question")} more and your own quiz opens under Play.</p>` : "") : empty("With three questions your own quiz opens under Play.", [["Where do we store signed contracts?", "own"], ["Who approves an invoice?", "own"]]))}`]
+  ],
+  on: {
+    play: (id, b, K) => play(K, id), pick: (id, b, K) => answer(K, G.L[G.i].o[id]), quit(id, b, K) { G = null; clearInterval(clock); K.draw(); },
+    next(id, b, K) { G.i++; if (G.i < G.L.length) return go(K); K.S.scores.unshift({ q: G.id, pct: Math.round(G.ok / G.L.length * 100), d: today() }); K.save(); scrollTo(0, 0); },
+    own(id, b, K) { const o = K.S.own.find(x => x.id === id); form(o ? "Change this question" : "Write a question", [["q", "Question", "area", "Who approves an invoice?", 1], ["r", "The right answer", "text", "", 1], ["a", "A wrong answer", "text", "", 1], ["b", "Another wrong answer", "text"], ["c", "And one more", "text"], ["why", "Why is it right?", "text", "One short sentence"]], o || { q: b && b.classList.contains("idea") ? b.textContent : "" }, v => { o ? Object.assign(o, v) : K.S.own.push({ id: uid(), ...v }); K.save("Saved."); }, o && { del: () => K.remove(K.S.own, o.id, "Question") }); }
+  }
+});
+}
+</script>
+</body>
+</html>

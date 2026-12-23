@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Night Sky</title>
+<meta name="description" content="A calm wind-down game: six short rituals, each one lights a star over a row of quiet houses, then lights out. A dark, starry, single-card flow of about five minutes.">
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../kit.css">
+<script src="../content.js"></script>
+</head>
+<body>
+<script src="../kit.js" data-app="night"></script>
+<script>
+{
+const { esc, card, btn, many } = Kit;
+document.documentElement.setAttribute("data-theme", "dark");
+document.head.insertAdjacentHTML("beforeend", `<style>:root{--bg:#171350;--card:#221d63;--ink:#fff;--mute:#d5ccff;--line:#4a44a0}body{background:linear-gradient(#0d0c3b,#191452 46%,#2c1660) fixed}.wrap{max-width:780px}.sky{border-radius:28px;overflow:hidden}.sky svg{display:block;width:100%}.st{transition:fill 1s,opacity 1s}.btn.main{background:#ffd35c;color:#251500}.orb{width:88px;height:88px;border-radius:50%;margin:52px auto;background:radial-gradient(circle at 40% 35%,#fff6d8,#ffd35c 50%,#ffd35c55 78%);box-shadow:0 0 60px #ffd35c66;transition:transform 4s ease-in-out}.orb.big{transform:scale(2.1)}.off{position:fixed;inset:0;border:0;background:#03040c;color:#8f8bb8;display:grid;place-content:center;text-align:center;gap:10px;z-index:60;width:100%;font-size:18px}.off b{font:800 30px Sora,sans-serif;color:#ffd98a}</style>`);
+const W = [["Calm", 80, 96, "#a5a8ff"], ["Proud", 188, 52, "#ffd35c"], ["Light", 300, 112, "#ff9d4d"], ["Grateful", 400, 56, "#5fdc8f"], ["Brave", 490, 124, "#6cc4ff"], ["Ready", 412, 186, "#ff8f95"]];
+const WINS = ["Got through a full day", "Moved my body", "Ate something good", "Said something kind", "Kept one small promise"], WHO = ["Someone at home", "A friend", "Someone who made me laugh", "Me, this morning"], NEXT = ["Ten minutes outside before the first screen", "One message that only says I thought of you", "Clear one corner of the table", "Name the one thing before opening anything"];
+const CARDS = [["Done for today is a full sentence.", "Leave the phone across the room tonight."], ["You don't need more time. You need one chosen hour.", "Pick the hour tonight, protect it tomorrow."], ["Brave is small and repeated, not big and rare.", "Do one thing tomorrow that feels a little exposed."], ["A tree doesn't travel by pulling up its roots.", "Let one thing stay unfinished on purpose."], ["Rest is not the reward. It's the soil.", "Go to bed ten minutes earlier."]];
+let step = -1, got = [], c = 0, timer = 0, breath = "";
+const sky = K => `<div class="sky"><svg viewBox="0 0 600 300" role="img" aria-label="${Math.max(0, step)} of 6 stars lit">${Kit.Art.stars(90, 7, 220).replace("<g", '<g transform="scale(.75 1)"')}${Kit.Art.petals(548, 44, 46, 12, "#cfc4ff", .4)}<circle cx="548" cy="44" r="22" fill="#f6ecc9"/><circle cx="539" cy="38" r="19" fill="#1d1a5c"/>${W.slice(1).map((w, i) => `<path d="M${W[i][1]} ${W[i][2]}L${w[1]} ${w[2]}" stroke="#ffd98a" stroke-width="1.500" stroke-dasharray="4 6" opacity="${step > i + 1 ? .8 : 0}"/>`).join("")}${[4, 50, 96, 146, 190, 238, 286, 336, 384, 432, 480, 526, 566].map((x, i) => Kit.Art.house(x, 40, 34 + i * 13 % 30, ["#2a2570", "#332c86", "#211c5c"][i % 3], i % 3, 300, i * 5 % 12 < step * 2 ? "#ffd98a" : "#3d3790")).join("")}${W.map((w, i) => `<g><circle class="st" cx="${w[1]}" cy="${w[2]}" r="19" fill="${w[3]}" opacity="${i < step ? .35 : 0}"/><circle class="st" cx="${w[1]}" cy="${w[2]}" r="7" fill="${i < step ? w[3] : "#6d69b0"}"/><text x="${w[1]}" y="${w[2] + (w[2] > 180 ? 32 : -20)}" text-anchor="middle" font-size="16" font-weight="700" fill="${i < step ? "#fff" : "#cfc6ff"}">${w[0]}</text></g>`).join("")}</svg></div>`;
+const box = (e, t, b, i) => `<section class="card tint" style="--c:${i == null ? "#4b49d6" : W[i][3]}">${i == null ? "" : `<span class="mute">Star ${i + 1} of 6: ${W[i][0]}</span>`}<div class="hd"><span class="em">${e}</span><h2>${t}</h2></div>${b}</section>`;
+const picks = (L, a) => `<div class="list">${L.map((t, i) => `<button class="it" data-a="${a}" data-id="${i}"${got.includes(i) ? ' style="--c:#ffd35c;border-width:2px" aria-pressed="true"' : ""}><div><b>${got.includes(i) ? "✨ " : ""}${esc(t)}</b></div></button>`).join("")}</div>`;
+const R = [
+  () => box("🌬️", "Breathe the day out", `<p>In for 4, hold for 4, out for 4, hold for 4. Three rounds, shoulders down.</p><div class="orb" id="orb"></div><p id="bt" role="status" style="text-align:center;font-weight:700">${breath || "Ready when you are"}</p><div class="row">${btn("Start breathing", "breathe", null, "main")}${btn("I already feel calm", "light", null, "bare")}</div>`, 0),
+  () => box("🏆", "Catch today's wins", "<p>Tap three that belong to your day.</p>" + picks(WINS, "win"), 1),
+  () => box("🎈", "Let it float away", `<p>Anything still buzzing? Type it, then let it go. It is not saved anywhere.</p><textarea id="ta" aria-label="A thought to let go" placeholder="A thought, a to-do, a worry"></textarea><div class="row">${btn("Let it go", "float")}${btn("My head is clear", "light", null, "main")}</div>`, 2),
+  () => box("💛", "Who made today lighter?", "<p>Pick one and send them a quiet thank you in your head.</p>" + picks(WHO, "light"), 3),
+  () => box("🃏", "A line to sleep on", `<div class="card" style="--card:#3a2f86"><h2>${CARDS[c][0]}</h2><p>${CARDS[c][1]}</p></div><div class="row">${btn("Keep this one", "light", null, "main")}${btn("Draw another", "draw")}</div>`, 4),
+  () => box("🌅", "Tomorrow's first move", "<p>Pick one tiny step, so the morning starts itself.</p>" + picks(NEXT, "light"), 5)
+];
+const light = K => { clearTimeout(timer); breath = ""; got = []; step++; if (step === 6) { K.S.n++; K.save(); } else K.draw(); };
+Kit.app({
+  sum: K => K.S.n ? many(K.S.n, "night") + " in the sky" : "Six stars are waiting",
+  page: K => sky(K) + (step < 0 ? box("🌙", "Ready to wind down?", `<p>About five calm minutes. Six small rituals, and each one lights a star.</p><div class="row">${btn("Begin", "begin", null, "main")}</div>${K.S.n ? `<p class="mute">${many(K.S.n, "night")} so far.</p>` : ""}`) : step < 6 ? R[step](K) : box("✨", "Your sky is lit", `<p>That was night ${K.S.n}. Tonight, you did plenty.</p><div class="row">${btn("Lights out", "off", null, "main")}${btn("Play again", "begin")}</div>`)),
+  on: {
+    begin(id, b, K) { step = 0; got = []; K.draw(); }, light: (id, b, K) => light(K), draw(id, b, K) { c = (c + 1 + Math.floor(Math.random() * (CARDS.length - 1))) % CARDS.length; K.draw(); },
+    win(id, b, K) { id = +id; got = got.includes(id) ? got.filter(x => x !== id) : got.concat(id); K.draw(); if (got.length === 3) timer = setTimeout(() => light(K), 900); },
+    float() { const t = Kit.$("#ta"); if (t.value.trim()) { t.value = ""; Kit.toast("Gone. The night can carry it."); } },
+    breathe(id, b, K) { b.disabled = true; let n = 0; const go = () => { const o = Kit.$("#orb"); if (!o || step !== 0) return; if (n === 12) return light(K); const p = n % 4; Kit.$("#bt").textContent = ["Breathe in", "Hold", "Breathe out", "Hold"][p] + `, round ${Math.floor(n / 4) + 1} of 3`; if (p === 0) o.classList.add("big"); if (p === 2) o.classList.remove("big"); n++; timer = setTimeout(go, 4000); }; go(); },
+    off() { const d = document.createElement("button"); d.className = "off"; d.innerHTML = "<b>Good night.</b>Phone down. The stars will keep.<span>Tap to come back</span>"; d.onclick = () => d.remove(); document.body.appendChild(d); d.focus(); }
+  }
+});
+}
+</script>
+</body>
+</html>
